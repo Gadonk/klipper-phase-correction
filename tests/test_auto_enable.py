@@ -50,7 +50,7 @@ class Auto(unittest.TestCase):
         pc.is_printing = lambda: self.printing
         pc.gcode_busy = lambda: self.busy
         pc._respond = self.said.append
-        pc.driver_note_text = lambda: ""
+        pc.driver_note_text = lambda infos=False: ""
         pc.admitted = lambda n: n not in pc.profile_problems
         pc.problem_text = lambda: "; ".join(
             "%s: %s" % (n, ", ".join(d))

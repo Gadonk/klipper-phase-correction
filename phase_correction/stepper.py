@@ -110,6 +110,19 @@ def counting_verdict(prev, cur, sign, phases):
     return "mismatch"
 
 
+def group_notes(per_motor):
+    """[(motor, text)] -> ["motor, motor: text"], one line per text in the
+    order first seen (four AWD motors with the same note: one line)."""
+    order, who = [], {}
+    for n, t in per_motor:
+        if t not in who:
+            order.append(t)
+            who[t] = []
+        if n not in who[t]:
+            who[t].append(n)
+    return ["%s: %s" % (", ".join(who[t]), t) for t in order]
+
+
 def wave_label(wave):
     """'default' for the stock sine table, else a short stable hash."""
     if all(WAVE_DEFAULT.get(k) == v for k, v in wave.items()):
@@ -727,13 +740,23 @@ class CorrectedStepper:
                        "(spreadCycle: leave stealthchop_threshold unset; "
                        "with klipper_tmc_autotune also its tuning goal)"
                        % thr)
-        if name in ("tmc2208", "tmc2209") and get("multistep_filt") and \
-                get("dedge"):
-            out.append("multistep_filt with dedge (Klipper's default on "
-                       "this MCU): the data sheet calls them incompatible; "
-                       "the filter acts above ~750 full steps/s, %.0f mm/s "
-                       "on this motor - untested whether it matters here"
-                       % (750 * self.period() / 4.0))
+        return out
+
+    def driver_infos(self):
+        """Driver settings worth knowing that need no action (STATUS and
+        klippy.log only, not the console): [text]."""
+        fields = getattr(self.tmc, "fields", None)
+        if fields is None:
+            return []
+        out = []
+        if self.driver_name() in ("tmc2208", "tmc2209") and all(
+                has_field(self.tmc, f) and int(fields.get_field(f))
+                for f in ("multistep_filt", "dedge")):
+            # a console warning up to 0.16.0, where it read as a must-fix
+            out.append("multistep_filt with dedge (Klipper's default): "
+                       "a data sheet remark, the filter acts above ~%.0f "
+                       "mm/s; no known effect on the correction, nothing "
+                       "to do" % (750 * self.period() / 4.0))
         return out
 
     def _stealth_threshold(self):

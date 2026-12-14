@@ -29,7 +29,8 @@ from .actuators import capabilities
 from .plain import plain
 from .webhook import safe_webhook
 from .profiles import MAX_TOTAL_MAG, NSPD, TRIM_MAX, TRIM_MIN, ProfileError
-from .stepper import MAXH, STOCK_MAX_ERROR, TMC_DRIVERS, CorrectedStepper
+from .stepper import (MAXH, STOCK_MAX_ERROR, TMC_DRIVERS, CorrectedStepper,
+                      group_notes)
 
 VERSION = "0.16.0"
 
@@ -919,6 +920,9 @@ class PhaseCorrection:
                 msg = "phase_correction: driver setup: %s" % drv
                 logging.info(msg)
                 self._respond(msg)
+            info = self.driver_note_text(infos=True)
+            if info:
+                logging.info("phase_correction: driver info: %s", info)
         except Exception:
             logging.exception("phase_correction: auto enable failed")
         self._auto_done = True
@@ -1276,18 +1280,20 @@ class PhaseCorrection:
         self.profile_problems = problems
         self.profile_notes = notes
 
-    def driver_note_text(self):
-        """Driver settings the data sheets warn against, all motors
-        (STATUS lists them per motor)."""
-        parts = []
+    def driver_note_text(self, infos=False):
+        """Driver settings the data sheets warn against, all motors, one
+        entry per text (STATUS lists them per motor); infos: the remarks
+        that need no action instead."""
+        per_motor = []
         for n in self.names:
             try:
-                notes = self.steppers[n].driver_notes()
+                st = self.steppers[n]
+                notes = st.driver_infos() if infos else st.driver_notes()
             except Exception:
                 logging.exception("phase_correction: driver notes %s", n)
                 continue
-            parts += ["%s: %s" % (n, t) for t in notes]
-        return "; ".join(parts)
+            per_motor += [(n, t) for t in notes]
+        return "; ".join(group_notes(per_motor))
 
     def _unused_note(self, n):
         """[note] when the profile has tables of n for harmonics its own
@@ -1884,6 +1890,8 @@ class PhaseCorrection:
             lines.append(line)
             for note in st.driver_notes():
                 lines.append("  driver: %s" % note)
+            for note in st.driver_infos():
+                lines.append("  driver info: %s" % note)
             lines.append("  capabilities: %s" % ", ".join(
                 k if v is True else "no %s (%s)" % (k, v)
                 for k, v in capabilities(st).items()))

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Quieter driver notes:** the `multistep_filt with dedge` note
+  (Klipper's default on TMC2208/2209) is no longer printed to the console
+  at every start: it needs no action. It shows in
+  `PHASE_CORRECTION_STATUS` as `driver info` and in klippy.log. Driver
+  warnings that do need action name all motors with the same warning in
+  one line instead of repeating it per motor.
 * **Link guard over USB:** the burst of step data at the start of a new
   batch of moves was taken for a link that cannot keep up: `the link 'mcu'
   (USB) cannot carry the full correction`, and the step compression went

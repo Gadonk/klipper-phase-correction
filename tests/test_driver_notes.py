@@ -56,6 +56,10 @@ def notes(st):
     return stepper.CorrectedStepper.driver_notes(st)
 
 
+def infos(st):
+    return stepper.CorrectedStepper.driver_infos(st)
+
+
 class DriverNotes(unittest.TestCase):
     def test_autotune_chopper(self):
         st = fake("tmc2209", {"toff": 1, "tbl": 1})
@@ -74,15 +78,28 @@ class DriverNotes(unittest.TestCase):
         self.assertEqual(notes(fake("tmc2660", {"toff": 1, "tbl": 1})), [])
 
     def test_multistep_filter_with_dedge(self):
+        # a remark (STATUS, klippy.log), not a warning for the console
         st = fake("tmc2209", {"toff": 3, "tbl": 2, "multistep_filt": 1,
                               "dedge": 1})
-        self.assertEqual(len(notes(st)), 1)
-        self.assertIn("150 mm/s", notes(st)[0])
-        self.assertEqual(notes(fake("tmc2209", {"multistep_filt": 1,
+        self.assertEqual(notes(st), [])
+        self.assertEqual(len(infos(st)), 1)
+        self.assertIn("150 mm/s", infos(st)[0])
+        self.assertIn("nothing to do", infos(st)[0])
+        self.assertEqual(infos(fake("tmc2209", {"multistep_filt": 1,
                                                 "dedge": 0})), [])
+        self.assertEqual(infos(fake("tmc2209", {"dedge": 1})), [])
         # other families describe the filter differently
-        self.assertEqual(notes(fake("tmc5160", {"multistep_filt": 1,
+        self.assertEqual(infos(fake("tmc5160", {"multistep_filt": 1,
                                                 "dedge": 1})), [])
+
+    def test_group_notes(self):
+        g = stepper.group_notes
+        self.assertEqual(g([]), [])
+        self.assertEqual(g([("stepper_x", "a"), ("stepper_x1", "a"),
+                            ("stepper_y", "b"), ("stepper_y1", "a")]),
+                         ["stepper_x, stepper_x1, stepper_y1: a",
+                          "stepper_y: b"])
+        self.assertEqual(g([("x", "a"), ("x", "a")]), ["x: a"])
 
     def test_stealth_threshold(self):
         # registers, not the config: Klipper's tstep at 80 mm/s, 0.8 mm
