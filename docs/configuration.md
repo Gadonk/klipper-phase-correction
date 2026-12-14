@@ -72,8 +72,9 @@ steppers: stepper_x, stepper_y
 #   else 20.
 #calibration_speeds:
 #   Motor speeds (mm/s, comma separated, at most 31). Default: electrical
-#   frequencies 25..350 Hz x electrical period, 12 points (= 20..280 mm/s
-#   for 1.8 deg motors with rotation_distance 40).
+#   frequencies 12.5..350 Hz x electrical period, 14 points (= 10, 14.5,
+#   20, 30, 40, 52, 64, 80, 100, 120, 150, 180, 220, 280 mm/s for 1.8 deg
+#   motors with rotation_distance 40).
 #verify_speeds:
 #   Same for PHASE_CORRECTION_VERIFY. Default: 12.5..350 Hz, 10 points
 #   (10, 14.5, 21, 30.4, 44, 63.7, 92.2, 133.5, 193.4, 280 mm/s: a
@@ -109,6 +110,11 @@ steppers: stepper_x, stepper_y
 #   command) as raw-<type>-<session>.npz next to the report, for a later
 #   analysis with tools/raw_lockin.py. About 5-15 MB per calibration;
 #   at most 160 MB are held per run. Old files are not deleted.
+#startup_notes: True
+#   Print driver advice in the console after every Klipper start (for
+#   example stealthChop below a speed). False: only in klippy.log and
+#   PHASE_CORRECTION_STATUS. Warnings that switch the correction off always
+#   show. Also in the web panel (Settings, Advanced).
 #live_speed: 40
 #live_strokes: 24
 #   Defaults of PHASE_CORRECTION_LIVE (motor mm/s, strokes 2..400).
@@ -176,7 +182,8 @@ The measurement settings (`calibration_speeds`, `verify_speeds`,
 `calibration_margin`, `calibration_center`, `calibration_z_height`,
 `calibration_model`, `accel_chip`, the per motor accelerometers
 (`motor_accel_chips`, in `printer.cfg` the `accel_chip_<stepper>` lines),
-`keep_raw`, `live_speed`, `live_strokes`, `vibration_test`) can also be changed in the web panel's **Settings** tab or
+`keep_raw`, `startup_notes`, `live_speed`, `live_strokes`,
+`vibration_test`) can also be changed in the web panel's **Settings** tab or
 with `PHASE_CORRECTION_SETTINGS`. They are saved in
 `<results_dir>/settings.json` and apply from the next measurement, without
 a restart. Order: a command parameter (e.g. `SPEEDS=`) > the panel's

@@ -30,7 +30,8 @@ from .plain import plain
 from .webhook import safe_webhook
 from .profiles import MAX_TOTAL_MAG, NSPD, TRIM_MAX, TRIM_MIN, ProfileError
 from .stepper import (MAXH, STOCK_MAX_ERROR, TMC_DRIVERS, CorrectedStepper,
-                      group_notes)
+                      merge_motor_notes)
+from .links import trouble
 
 VERSION = "0.16.0"
 
@@ -193,6 +194,8 @@ class PhaseCorrection:
         self.cfg_base["motor_accel_chips"] = (motor_chips, bool(motor_chips))
         # keep every stroke's accelerometer data (raw-*.npz) by default
         base("keep_raw", config.getboolean("keep_raw", False))
+        # driver advice at startup in the console (always in klippy.log)
+        base("startup_notes", config.getboolean("startup_notes", True))
         base("live_speed", config.getfloat("live_speed", 40.0, above=0.0))
         base("live_strokes",
              config.getint("live_strokes", 24, minval=2, maxval=400))
@@ -415,6 +418,7 @@ class PhaseCorrection:
         self.accel_chip = v["accel_chip"]
         self.motor_accel_chips = v["motor_accel_chips"]
         self.keep_raw = v["keep_raw"]
+        self.startup_notes = v["startup_notes"]
         self.live_speed = v["live_speed"]
         self.live_strokes = v["live_strokes"]
         self.vibration_test = v["vibration_test"]
@@ -875,8 +879,11 @@ class PhaseCorrection:
                 return eventtime + (WATCH_S if self._auto_print_t == "said"
                                     else 0.5)
             if self.profile_error:
-                msg = ("phase_correction: profile not loaded (%s) - correction "
-                       "off" % self.profile_error)
+                msg = ("phase_correction: WARNING: profile not loaded (%s) "
+                       "- correction off, the printer works normally "
+                       "without it. Fix or delete the file, or recalibrate. "
+                       "%s" % (self.profile_error,
+                               trouble("profile-not-loaded")))
                 logging.warning(msg)
                 self._respond(msg)
                 # a LOAD of a repaired profile is watched like any other
@@ -905,10 +912,14 @@ class PhaseCorrection:
             if self.profile_problems:
                 off = [n for n in self.names
                        if self.store.has(n) and not self.admitted(n)]
-                msg = ("phase_correction: profile does not match the current "
-                       "driver setup, correction off for %s (%s) - run "
-                       "PHASE_CORRECTION_CALIBRATE (or PHASE_CORRECTION_ENABLE "
-                       "FORCE=1)" % (", ".join(off), self.problem_text()))
+                msg = ("phase_correction: WARNING: correction off for %s - "
+                       "profile does not match the current driver setup "
+                       "(%s). The printer works normally without it. Set "
+                       "the setting back, or recalibrate: "
+                       "PHASE_CORRECTION_CALIBRATE. %s" % (
+                           ", ".join(off), self.problem_text(), trouble(
+                               "correction-is-off-a-driver-setting-"
+                               "changed")))
                 logging.warning(msg)
                 self._respond(msg)
             if self.profile_notes:
@@ -917,9 +928,12 @@ class PhaseCorrection:
                 self._respond(msg)
             drv = self.driver_note_text()
             if drv:
-                msg = "phase_correction: driver setup: %s" % drv
+                msg = "phase_correction: advice: %s" % drv
                 logging.info(msg)
-                self._respond(msg)
+                # startup_notes: False (panel: Startup notes) keeps them in
+                # klippy.log and STATUS only
+                if self.startup_notes:
+                    self._respond(msg)
             info = self.driver_note_text(infos=True)
             if info:
                 logging.info("phase_correction: driver info: %s", info)
@@ -995,9 +1009,11 @@ class PhaseCorrection:
         why = self._auto_why
         if self.profile_error:
             why = "profile not loaded: %s" % self.profile_error
-        msg = ("phase_correction: this print runs without the correction so "
-               "far (%s). It is switched on once nothing speaks against it"
-               % (why or "no homing since the restart"))
+        msg = ("phase_correction: info: this print runs without the "
+               "correction so far (%s). It switches on by itself once the "
+               "checks pass. %s" % (
+                   why or "no homing since the restart",
+                   trouble("a-print-starts-without-the-correction")))
         logging.warning(msg)
         self._respond(msg)
 
@@ -1074,8 +1090,13 @@ class PhaseCorrection:
                 parts.append("setup matches the profile again for %s"
                              % ", ".join(back))
             if parts:
-                msg = ("phase_correction: driver setup changed - %s"
-                       % "; ".join(parts))
+                # a motor switched off: WARNING with the way back
+                msg = ("phase_correction: %sdriver setup changed - %s%s" % (
+                    "WARNING: " if gone else "", "; ".join(parts),
+                    ". The printer works normally without it. Set the "
+                    "setting back, or recalibrate. %s" % trouble(
+                        "correction-is-off-a-driver-setting-changed")
+                    if gone else ""))
                 logging.warning(msg)
                 self._respond(msg)
 
@@ -1101,7 +1122,9 @@ class PhaseCorrection:
         self.broken = msg
         logging.error("phase_correction: %s", msg)
         self.reactor.register_callback(
-            lambda e: self._respond("phase_correction DISABLED: %s" % msg))
+            lambda e: self._respond(
+                "phase_correction: WARNING: correction DISABLED until the "
+                "next restart, the printer runs without it: %s" % msg))
 
     def _reconcile(self, flush_time, step_gen_time):
         rescan = False
@@ -1293,7 +1316,7 @@ class PhaseCorrection:
                 logging.exception("phase_correction: driver notes %s", n)
                 continue
             per_motor += [(n, t) for t in notes]
-        return "; ".join(group_notes(per_motor))
+        return "; ".join(merge_motor_notes(per_motor))
 
     def _unused_note(self, n):
         """[note] when the profile has tables of n for harmonics its own

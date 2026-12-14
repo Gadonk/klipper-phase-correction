@@ -64,6 +64,8 @@
 import logging
 import math
 
+from .links import trouble
+
 WINDOW = 0.5            # s of print time between checks
 GAP = 3 * WINDOW        # longer without a check (idle, no flushes): the
                         # rate restarts instead of averaging over the gap
@@ -570,11 +572,12 @@ class LinkGuard:
             if new > old and name not in self.warned and not g.holding:
                 self.warned.add(name)
                 self.pc.notify(
-                    "phase_correction: the link '%s' (%s) cannot carry the "
-                    "full correction (%s); compression coarsened to %.1f us "
-                    "instead of a 'Timer too close' shutdown. See "
-                    "docs/troubleshooting.md (link guard)."
-                    % (name, g.kind, reason, new * 1e6))
+                    "phase_correction: advice: the link '%s' (%s) cannot "
+                    "carry the full correction (%s); step compression "
+                    "coarsened to %.1f us instead of a 'Timer too close' "
+                    "shutdown. The print continues. %s"
+                    % (name, g.kind, reason, new * 1e6,
+                       trouble("link-cannot-carry-the-full-correction")))
 
     def status(self):
         return {n: g.status() for n, g in self.guards.items()}

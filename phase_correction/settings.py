@@ -148,6 +148,7 @@ SCHEMA = {
     "accel_chip": (_chip, True),
     "motor_accel_chips": (_chip_map, False),
     "keep_raw": (_bool, False),
+    "startup_notes": (_bool, False),
     "live_speed": (_num(above=0.0, hi=1000.0), False),
     "live_strokes": (_num(lo=2, hi=400, integer=True), False),
     "vibration_test": (_choice(VIBRATION_TOOLS), False),

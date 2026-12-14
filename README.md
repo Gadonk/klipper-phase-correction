@@ -128,6 +128,37 @@ All reports, how to read the numbers, repeatability and low speeds:
 With the correction disabled, the step output is bit-identical to stock.
 [More: how it works](docs/how_it_works.md)
 
+## What this plugin does, and what it leaves alone
+
+It changes one thing: the timing of the STEP pulses of the X/Y motors, by
+a few microseconds, so the motor's own wobble cancels out. Everything else
+stays as you set it up.
+
+* **TMC autotune** has a different job. It sets up the driver: current,
+  chopper timing, CoolStep. This plugin does not change any of that, so the
+  two work together. Tune the drivers first, then calibrate this plugin on
+  top of that setup.
+* **Input shaping** has a different job too. It deals with the frame ringing
+  after a change of direction. Run `SHAPER_CALIBRATE` first, as usual.
+* **Why it reads your driver settings.** The wobble depends on the driver
+  setup. At startup the plugin reads the driver registers and compares them
+  with the ones from the calibration. If one differs, it switches the
+  correction off for that motor and tells you to recalibrate.
+* **It only reads them.** In normal use, calibration and verification
+  included, the plugin never writes a driver register. The exceptions are
+  experimental commands you run on purpose: `PHASE_CORRECTION_CALIBRATE_LUT`
+  and a verification with a `lut` arm write the driver's microstep table,
+  and the debug command `PHASE_CORRECTION_DIRECT_TEST` switches a driver
+  mode while it runs.
+
+Some console notes mention a driver setting, for example a data sheet
+remark about a Klipper default. They describe your setup. They are not bugs
+in Klipper or in klipper_tmc_autotune, so please don't report them there.
+Notes that start with `info:` need nothing from you; `advice:` is optional;
+`WARNING:` means the correction is off or a result is not reliable, and the
+message says what to do. [Troubleshooting](docs/troubleshooting.md) explains
+each one.
+
 ## Will it work on my printer?
 
 | | Needs | Status |
@@ -266,6 +297,13 @@ token). What to attach for an error: [reporting a problem](docs/troubleshooting.
 No. Input shaping suppresses frame resonances excited by the motion; this plugin removes a
 source of excitation in the motors themselves. Run `SHAPER_CALIBRATE` first, as usual.
 
+### Does it conflict with TMC autotune?
+
+No. Autotune sets up the drivers; this plugin only moves the step timing
+and reads the driver settings to know when a calibration no longer fits.
+Run both: autotune first, then calibrate. If you change an autotune option
+later, recalibrate. [What the plugin leaves alone](#what-this-plugin-does-and-what-it-leaves-alone)
+
 ### Is it safe for homing and printing?
 
 At standstill the correction is zero, and it fades in only from about 0.5 mm/s motor
@@ -275,9 +313,9 @@ ask for it (`ALLOW_PRINT=1`). [Safety properties](docs/how_it_works.md#safety-pr
 
 ### What if I change motor current or driver settings?
 
-The calibration stores a fingerprint of the driver setup. After a change the correction
-switches off for that motor and the plugin says why. Set it back and it comes on again;
-keep the new setting and recalibrate.
+The calibration remembers the driver settings it was measured with. If one changes, the
+correction switches off for that motor and the console says which setting changed. Set it
+back and the correction comes on again by itself. If you keep the new setting, recalibrate.
 
 ### Is this Prusa's phase stepping?
 

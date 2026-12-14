@@ -2,12 +2,26 @@
 
 ## Unreleased
 
-* **Quieter driver notes:** the `multistep_filt with dedge` note
-  (Klipper's default on TMC2208/2209) is no longer printed to the console
-  at every start: it needs no action. It shows in
-  `PHASE_CORRECTION_STATUS` as `driver info` and in klippy.log. Driver
-  warnings that do need action name all motors with the same warning in
-  one line instead of repeating it per motor.
+* **Clearer console messages:** messages start with `info:` (nothing to
+  do), `advice:` (optional) or `WARNING:` (the correction is off or a
+  result is unreliable), say whether the printer works normally, end with
+  what to do and link to their troubleshooting entry. Driver notes that
+  apply to several motors are one line.
+* **Driver remarks off the console:** `multistep_filt with dedge`
+  (Klipper's default on TMC2208/2209) and `TOFF=1 with TBL=1` are no longer
+  printed at every start. Their effect on the correction is not known, and
+  they were read as something to fix in Klipper or klipper_tmc_autotune.
+  They show as `driver info` in `PHASE_CORRECTION_STATUS` and in
+  klippy.log.
+* **New setting `startup_notes`** (panel: Settings, Advanced, *Startup
+  notes*): `False` keeps the remaining driver advice at startup out of the
+  console (it stays in klippy.log and the status). Warnings that switch
+  the correction off always show.
+* **Docs:** README explains what the plugin changes and what it leaves
+  alone (TMC autotune, input shaping, driver registers); troubleshooting
+  rewritten as message, meaning, whether to act, what to do. The default
+  calibration speeds in configuration.md and hardware.md were out of date
+  (now 12.5–350 Hz, 14 points).
 * **Link guard over USB:** the burst of step data at the start of a new
   batch of moves was taken for a link that cannot keep up: `the link 'mcu'
   (USB) cannot carry the full correction`, and the step compression went

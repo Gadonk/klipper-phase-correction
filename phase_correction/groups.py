@@ -31,6 +31,10 @@ import cmath
 import math
 import re
 
+from .links import trouble
+
+LINK = trouble("motor-group-angle-offset-changed")
+
 ROW_TOL = 1e-6          # identical kinematic rows (mm per mm)
 # a leader-frame member's table is wrong by h * (offset change); 4 of 1024
 # microsteps (0.025 rad) cost at most 0.2 rad at H8
@@ -218,14 +222,15 @@ def offset_verdict(leader, lead, member, rel, then, now):
             "alone)" % (leader, ch))
     if eff is not None and eff <= EFFECT_TOL:
         return "note", ("%s; it moves about %.0f %% of the group's "
-                        "correction, so it stays on - recalibrate in this "
-                        "state or accept it with PHASE_CORRECTION_SAVE "
-                        "ADOPT=1" % (what, 100.0 * eff))
+                        "correction, so the correction stays on. No action "
+                        "needed; to clear this note, recalibrate in this "
+                        "state or run PHASE_CORRECTION_SAVE ADOPT=1. %s"
+                        % (what, 100.0 * eff, LINK))
     return "problem", ("%s%s - recalibrate (or accept it with "
-                       "PHASE_CORRECTION_SAVE ADOPT=1)" % (
+                       "PHASE_CORRECTION_SAVE ADOPT=1). %s" % (
                            what, "" if eff is None else
                            "; it moves about %.0f %% of the group's "
-                           "correction" % (100.0 * eff)))
+                           "correction" % (100.0 * eff), LINK))
 
 
 def own_offset_verdict(leader, then, now):

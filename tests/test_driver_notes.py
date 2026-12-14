@@ -47,7 +47,7 @@ def fake(module, values, period=0.8, settings=None, autotune=False):
     cls = stepper.CorrectedStepper
     st.driver_name = lambda: cls.driver_name(st)
     for f in ("_stealth_threshold", "stealth_mode", "stealth_everywhere",
-              "_threshold_speed"):
+              "_threshold_speed", "_toff_tbl"):
         setattr(st, f, getattr(cls, f).__get__(st))
     return st
 
@@ -61,21 +61,28 @@ def infos(st):
 
 
 class DriverNotes(unittest.TestCase):
-    def test_autotune_chopper(self):
+    def test_short_blank_time(self):
+        # a remark (STATUS, klippy.log): the effect is not measured
         st = fake("tmc2209", {"toff": 1, "tbl": 1})
-        self.assertEqual(len(notes(st)), 1)
-        self.assertIn("TBL>=2", notes(st)[0])
-        self.assertEqual(notes(fake("tmc2209", {"toff": 1, "tbl": 2})), [])
-        self.assertEqual(notes(fake("tmc2209", {"toff": 3, "tbl": 1})), [])
-        self.assertEqual(notes(fake("tmc5160", {"toff": 1, "tbl": 0}))[0][:6],
-                         "TOFF=1")
-        self.assertIn("driver_TBL: 2", notes(st)[0])
-        auto = notes(fake("tmc2209", {"toff": 1, "tbl": 1}, autotune=True))
-        self.assertIn("[autotune_tmc stepper_x]", auto[0])
+        self.assertEqual(notes(st), [])
+        self.assertEqual(len(infos(st)), 1)
+        self.assertIn("TBL>=2", infos(st)[0])
+        self.assertIn("tbl: 2 in the motor's [autotune_tmc]", infos(st)[0])
+        self.assertIn("driver_TBL: 2", infos(st)[0])
+        self.assertIn("#info-chopper-off-time-1-with-a-short-blank-time",
+                      infos(st)[0])
+        # the same text on every motor, with or without autotune: one line
+        self.assertEqual(infos(st), infos(fake("tmc2209", {"toff": 1,
+                                                           "tbl": 1},
+                                               autotune=True)))
+        self.assertEqual(infos(fake("tmc2209", {"toff": 1, "tbl": 2})), [])
+        self.assertEqual(infos(fake("tmc2209", {"toff": 3, "tbl": 1})), [])
+        self.assertEqual(infos(fake("tmc5160", {"toff": 1, "tbl": 0}))[0][:14],
+                         "chopper off ti")
         # the 2660: TOFF=1 needs >=24 blank clocks, TBL>=1
-        self.assertIn("TBL>=1", notes(fake("tmc2660", {"toff": 1,
+        self.assertIn("TBL>=1", infos(fake("tmc2660", {"toff": 1,
                                                        "tbl": 0}))[0])
-        self.assertEqual(notes(fake("tmc2660", {"toff": 1, "tbl": 1})), [])
+        self.assertEqual(infos(fake("tmc2660", {"toff": 1, "tbl": 1})), [])
 
     def test_multistep_filter_with_dedge(self):
         # a remark (STATUS, klippy.log), not a warning for the console
@@ -84,7 +91,7 @@ class DriverNotes(unittest.TestCase):
         self.assertEqual(notes(st), [])
         self.assertEqual(len(infos(st)), 1)
         self.assertIn("150 mm/s", infos(st)[0])
-        self.assertIn("nothing to do", infos(st)[0])
+        self.assertTrue(infos(st)[0].startswith("nothing to do"))
         self.assertEqual(infos(fake("tmc2209", {"multistep_filt": 1,
                                                 "dedge": 0})), [])
         self.assertEqual(infos(fake("tmc2209", {"dedge": 1})), [])
@@ -93,7 +100,7 @@ class DriverNotes(unittest.TestCase):
                                                 "dedge": 1})), [])
 
     def test_group_notes(self):
-        g = stepper.group_notes
+        g = stepper.merge_motor_notes
         self.assertEqual(g([]), [])
         self.assertEqual(g([("stepper_x", "a"), ("stepper_x1", "a"),
                             ("stepper_y", "b"), ("stepper_y1", "a")]),
@@ -108,6 +115,7 @@ class DriverNotes(unittest.TestCase):
                                      "en_spreadcycle": 0}))
         self.assertEqual(len(out), 1)
         self.assertIn("below 80 mm/s", out[0])
+        self.assertIn("#advice-stealthchop-below-a-speed", out[0])
         out = notes(fake("tmc5160", {"tpwmthrs": thr80, "en_pwm_mode": 1}))
         self.assertIn("below 80 mm/s", out[0])
         # spreadCycle; standstill only (0xfffff); everywhere (0)

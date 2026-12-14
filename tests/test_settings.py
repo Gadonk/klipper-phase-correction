@@ -74,7 +74,8 @@ class Hostile(unittest.TestCase):
                     continue
                 # accepted: must be a plain, finite, JSON-safe value
                 json.dumps(out, allow_nan=False)
-                self.assertIn(key, ("keep_raw", "motor_accel_chips", "accel_chip"),
+                self.assertIn(key, ("keep_raw", "startup_notes", "motor_accel_chips",
+                                "accel_chip"),
                               (key, v, out))
 
     def test_numbers_finite(self):

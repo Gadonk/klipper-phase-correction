@@ -37,6 +37,7 @@ from . import merge
 from . import metrics
 from . import models
 from .actuators import has_field
+from .links import trouble
 from .measure import (
     FIT_RMS_MAX,
     SNR_PROBE,
@@ -1226,10 +1227,13 @@ class Calibration(Runner):
                 if has_field(tmc, "semin") else 0
             # TMC2209/2226 in spreadCycle: CoolStep cannot act
             if semin and coolstep_possible(pc.steppers[n]):
-                self.info("note: CoolStep is on for %s (semin=%d): the "
+                self.info("advice: CoolStep is on for %s (semin=%d): the "
                           "current, and with it the motor error, changes "
-                          "with load; see docs/troubleshooting.md" % (n,
-                                                                     semin))
+                          "with load. Recommended: semin: 0 in "
+                          "[autotune_tmc %s] (or remove driver_SEMIN), then "
+                          "calibrate again. %s" % (
+                              n, semin, n,
+                              trouble("advice-coolstep-is-on")))
         return plans
 
     def check_abort(self):

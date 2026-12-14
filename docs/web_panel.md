@@ -79,7 +79,8 @@ below).
   limit shown crossed out, estimated time), toolhead speed limit,
   acceleration, travel speed, margin, centre, Z height, calibration model,
   accelerometer (for all motors or per motor, with the chip each motor
-  uses now), raw data and the live view defaults. Only a value that is not
+  uses now), raw data, startup notes in the console (on or off) and the
+  live view defaults. Only a value that is not
   the default shows where it comes from (*printer.cfg*, *panel*) and can be
   reset; changes stay a draft until *Save*. See
   [configuration](configuration.md#settings-from-the-web-panel).

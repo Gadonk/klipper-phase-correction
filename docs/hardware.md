@@ -319,7 +319,8 @@ Rough minimum free travel along each motor direction (plus
 So a Voron 0 sized bed should fit (computed, untested). Bigger beds give
 longer cruises and less noise.
 
-The default speeds are defined as **electrical frequencies**, 25–350 Hz. They
+The default speeds are defined as **electrical frequencies**, 12.5–350 Hz
+(14 points). They
 are converted with the motor's electrical period P, which is 4 full steps
 (`P = 4 × rotation_distance / full_steps_per_rotation` on a direct drive; with a
 `gear_ratio` the plugin takes Klipper's step distance, which includes it):

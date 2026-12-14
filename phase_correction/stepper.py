@@ -7,6 +7,7 @@ import math
 
 from . import core, mslut
 from .actuators import has_field
+from .links import trouble
 
 MAXH = 8                 # harmonic slots (C side: PS_MAXH)
 STOCK_MAX_ERROR = 0.000025
@@ -110,7 +111,13 @@ def counting_verdict(prev, cur, sign, phases):
     return "mismatch"
 
 
-def group_notes(per_motor):
+LAYOUT_MISMATCH = (
+    "stepper_kinematics layout mismatch - the plugin does not match this "
+    "firmware. Update the plugin and Klipper. %s"
+    % trouble("correction-disabled-firmware-mismatch"))
+
+
+def merge_motor_notes(per_motor):
     """[(motor, text)] -> ["motor, motor: text"], one line per text in the
     order first seen (four AWD motors with the same note: one line)."""
     order, who = [], {}
@@ -561,16 +568,14 @@ class CorrectedStepper:
             # before attach: presync reads and writes the firmware's struct
             # through this build's layout
             if not self.peek_ok(cur):
-                self.pc.fatal("stepper_kinematics layout mismatch - the "
-                              "plugin does not match this firmware")
+                self.pc.fatal(LAYOUT_MISMATCH)
                 return rescan
             self.inner_ref = inner          # keeps the inner sk alive
             self.plib.phase_sk_attach(self.wrapper, cur)
             if not self.layout_ok(cur):
                 self.plib.phase_sk_detach(self.wrapper)
                 self.inner_ref = None
-                self.pc.fatal("stepper_kinematics layout mismatch - the "
-                              "plugin does not match this firmware")
+                self.pc.fatal(LAYOUT_MISMATCH)
                 return rescan
             self.flib.syncemitter_set_stepper_kinematics(self.se, self.wrapper)
             self.attached = True
@@ -701,13 +706,27 @@ class CorrectedStepper:
         return fp
 
     def driver_notes(self):
-        """Driver settings the data sheets warn against (cached register
+        """Driver settings that may weaken the correction and have an
+        action (console at startup, run notes, STATUS; cached register
         values, no bus traffic): [text]."""
-        fields = getattr(self.tmc, "fields", None)
-        if fields is None:
+        if getattr(self.tmc, "fields", None) is None:
             return []
-        name = self.driver_name()
         out = []
+        thr = self._stealth_threshold()
+        if thr:
+            out.append("stealthChop below %g mm/s - the motor error differs "
+                       "between stealthChop and spreadCycle, and near that "
+                       "speed the driver may switch back and forth. "
+                       "Recommended: calibrate and print in one mode "
+                       "(spreadCycle: leave stealthchop_threshold unset). %s"
+                       % (thr, trouble("advice-stealthchop-below-a-speed")))
+        return out
+
+    def _toff_tbl(self):
+        """(TBL, the TBL the data sheet needs) if TOFF=1 comes with a
+        shorter blank time, else None.  TOFF=1 needs TBL>=2 (2660: >=24
+        clocks, TBL>=1)."""
+        fields = self.tmc.fields
 
         def get(f):
             return int(fields.get_field(f)) if has_field(self.tmc, f) \
@@ -717,46 +736,40 @@ class CorrectedStepper:
             # disabled without an enable pin: the configured value
             helper = getattr(self.tmc.get_phase_offset, "__self__", None)
             toff = getattr(helper, "toff", None) or toff
-        # TOFF=1 needs TBL>=2 (2660: >=24 clocks, TBL>=1)
-        if toff == 1 and tbl is not None and tbl < (
-                1 if name == "tmc2660" else 2):
-            pc = getattr(self, "pc", None)
-            auto = pc is not None and pc.printer.lookup_object(
-                "autotune_tmc " + self.name, None) is not None
-            out.append("TOFF=1 with TBL=%d: the data sheet allows TOFF=1 "
-                       "only with TBL>=%d - %s and recalibrate" % (
-                           tbl, 1 if name == "tmc2660" else 2,
-                           "set tbl: 2 in [autotune_tmc %s] (autotune "
-                           "rewrites the driver section at every start)"
-                           % self.name if auto else
-                           "set driver_TBL: 2 or driver_TOFF: 3"))
-        thr = self._stealth_threshold()
-        if thr:
-            out.append("stealthChop below %g mm/s (stealthchop_threshold): "
-                       "the motor runs another current mode there than "
-                       "above, and near the threshold the corrected step "
-                       "rate (a few %% up and down) may switch the driver "
-                       "back and forth - calibrate and print in one mode "
-                       "(spreadCycle: leave stealthchop_threshold unset; "
-                       "with klipper_tmc_autotune also its tuning goal)"
-                       % thr)
-        return out
+        need = 1 if self.driver_name() == "tmc2660" else 2
+        if toff == 1 and tbl is not None and tbl < need:
+            return tbl, need
+        return None
 
     def driver_infos(self):
-        """Driver settings worth knowing that need no action (STATUS and
-        klippy.log only, not the console): [text]."""
+        """Driver settings worth knowing that need no action, or whose
+        effect on the correction is not known (STATUS and klippy.log
+        only, not the console): [text]."""
         fields = getattr(self.tmc, "fields", None)
         if fields is None:
             return []
         out = []
+        # a console warning up to 0.16.0; its effect is not measured
+        pair = self._toff_tbl()
+        if pair:
+            tbl, need = pair
+            out.append("chopper off time TOFF=1 with blank time TBL=%d is "
+                       "outside the data sheet's range (TOFF=1 needs "
+                       "TBL>=%d); optional: tbl: %d in the motor's "
+                       "[autotune_tmc] section (or driver_TBL: %d without "
+                       "autotune), then recalibrate. %s" % (
+                           tbl, need, need, need, trouble(
+                               "info-chopper-off-time-1-with-a-short-blank-"
+                               "time")))
         if self.driver_name() in ("tmc2208", "tmc2209") and all(
                 has_field(self.tmc, f) and int(fields.get_field(f))
                 for f in ("multistep_filt", "dedge")):
             # a console warning up to 0.16.0, where it read as a must-fix
-            out.append("multistep_filt with dedge (Klipper's default): "
-                       "a data sheet remark, the filter acts above ~%.0f "
-                       "mm/s; no known effect on the correction, nothing "
-                       "to do" % (750 * self.period() / 4.0))
+            out.append("nothing to do: multistep_filt with dedge (Klipper's "
+                       "default) is a data sheet remark with no known effect "
+                       "on the correction; the filter acts above ~%.0f "
+                       "mm/s. %s" % (750 * self.period() / 4.0, trouble(
+                           "info-step-filter-with-double-edge-stepping")))
         return out
 
     def _stealth_threshold(self):
