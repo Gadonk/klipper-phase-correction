@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.1 (2026-12-18)
 
 * **Clearer console messages:** messages start with `info:` (nothing to
   do), `advice:` (optional) or `WARNING:` (the correction is off or a
