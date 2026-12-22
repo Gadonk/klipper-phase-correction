@@ -24,7 +24,7 @@ import os
 import time
 
 from . import (accel, core, groups, linkguard, models, plots, profiles,
-               prompt, settings, speeds, tables)
+               prompt, quad_z, settings, speeds, tables)
 from .actuators import capabilities
 from .plain import plain
 from .webhook import safe_webhook
@@ -605,6 +605,12 @@ class PhaseCorrection:
         self.mq.check_step_generation_scan_windows = check_windows
         self._find_groups()
         self._group_harmonics()
+        self.quad_z = None
+        if any(n in quad_z.NAMES for n in self.names):
+            self.quad_z = quad_z.QuadZ(self)
+            self.printer.lookup_object("gcode").register_command(
+                "PHASE_CORRECTION_QUAD_Z", self.cmd_QUAD_Z,
+                desc="Experimental synchronous four-motor Z calibration")
         if self.link_guard_on:
             try:
                 self.guard = linkguard.LinkGuard(self, self.link_budget)
@@ -1087,6 +1093,8 @@ class PhaseCorrection:
     def is_active(self, name):
         if self.broken:
             return False
+        if name in quad_z.NAMES and getattr(self, "quad_z", None):
+            return self.quad_z.in_sync
         if name in self.calibrating_members:
             return True     # identification probes of the group under test
         return self.enabled and self.admitted(name)
@@ -1101,6 +1109,9 @@ class PhaseCorrection:
 
     def _reconcile(self, flush_time, step_gen_time):
         rescan = False
+        # One decision per flush, before any of the four wrappers changes.
+        if self.quad_z is not None:
+            self.quad_z.in_sync = self.quad_z.active()
         for st in self.steppers.values():
             if st.reconcile():
                 rescan = True
@@ -1417,6 +1428,8 @@ class PhaseCorrection:
 
     def _stale_note(self, n):
         """[note] when n's H1/H2 tables start at zero (built before 0.12)."""
+        if n in quad_z.NAMES:
+            return []  # deliberate taper at both ends of a measured band
         tables = self.store.tables[n]
         if not profiles.zero_low_end(tables, self.harmonics):
             return []
@@ -1789,12 +1802,17 @@ class PhaseCorrection:
         the whole group."""
         n = gcmd.get("STEPPER", None)
         if n is None:
+            if getattr(self, "_measuring", False) and getattr(
+                    self, "quad_z", None):
+                return [m for m in self.names if m not in quad_z.NAMES]
             return list(self.names)
         # generic_cartesian "stepper b0" also as stepper_b0 or b0
         n = next((c for c in (n, n.replace("_", " "), "stepper " + n)
                   if c in self.names), n)
         if n not in self.names:
             raise gcmd.error("Unknown phase correction stepper %s" % n)
+        if n in quad_z.NAMES and getattr(self, "_measuring", False):
+            raise gcmd.error("use PHASE_CORRECTION_QUAD_Z for Z motors")
         return list(self.group_of(n))
 
     # user commands ---------------------------------------------------------
@@ -2192,6 +2210,15 @@ class PhaseCorrection:
     cmd_CALIBRATE_help = ("Calibrate phase correction (moves the printer): "
                           "[STEPPER=] [SPEEDS=mm/s,..] [HARMONICS=1,2,..] "
                           "[MERGE=1 [SOURCE=]]")
+
+    def cmd_QUAD_Z(self, gcmd):
+        self._not_in_background(gcmd)
+        self.check_not_printing(gcmd)
+        try:
+            from .quad_measure import run
+        except ImportError as e:
+            raise gcmd.error("quad Z calibration requires numpy (%s)" % e)
+        run(self, gcmd)
 
     def cmd_CALIBRATE(self, gcmd):
         if gcmd.get_int("JOINT", 0) and gcmd.get_int("SPLIT", 0):
@@ -2647,6 +2674,8 @@ class PhaseCorrection:
         n = "stepper " + n if ("stepper " + n) in self.names else n
         if n not in self.names:
             raise gcmd.error("Unknown phase correction stepper %s" % n)
+        if n in quad_z.NAMES and not self.quad_z.batch:
+            raise gcmd.error("synthetic Z tables require file output")
         dirs = {"POS": (1,), "NEG": (0,), "BOTH": (0, 1)}.get(
             gcmd.get("DIR", "BOTH").upper())
         if dirs is None:
@@ -2698,6 +2727,8 @@ class PhaseCorrection:
         n = "stepper " + n if ("stepper " + n) in self.names else n
         if n not in self.names:
             raise gcmd.error("Unknown phase correction stepper %s" % n)
+        if n in quad_z.NAMES and not self.quad_z.batch:
+            raise gcmd.error("synthetic Z references require file output")
         self.check_not_printing(gcmd)
         self.idle()
         st = self.steppers[n]

@@ -1,3 +1,6 @@
+> **Experimental fork** — [Four independent Z motors after QGL](docs/quad_z.md).
+> The original XY documentation follows. Z requires supervised validation.
+
 <p align="center">
   <img src="docs/img/banner.webp" width="880" alt="klipper-phase-correction: step-timing phase correction for Klipper and Kalico">
 </p>
