@@ -4,8 +4,11 @@
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
 import cmath
+import json
+import logging
 import math
 import time
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -16,11 +19,41 @@ from .quad_z import MODEL, NAMES
 # Klipper delivers ADXL345 data in 100 ms batches. The length check needs
 # samples at rest on both ends, including the final deceleration.
 CAPTURE_TAIL = .250
+# Allow the sensor clock regression to settle before the baseline.
+CLOCK_WARMUP = 4.
 
 ZERO = (0j,) * 4
 PROBES = [ZERO] + [tuple(sign * PROBE_MAG if j == i else 0j
                          for j in range(4))
                    for i in range(4) for sign in (1, -1)]
+
+
+class SensorClock:
+    """Keep Klipper's shared accelerometer stream alive for one command.
+
+    Klipper resets the chip clock when the first client starts. Overlap
+    clients so that processing and driver reads between strokes never
+    leave the sensor without a subscriber. Discard the extra client's
+    data each pair to bound memory without touching Klipper's buffers.
+    """
+    def __init__(self, chip):
+        self.chip = chip
+        self.client = None
+
+    def renew(self):
+        old = self.client
+        self.client = self.chip.start_internal_client()
+        if old is not None:
+            old.finish_measurements()
+
+    @contextmanager
+    def running(self):
+        self.renew()
+        try:
+            yield
+        finally:
+            client, self.client = self.client, None
+            client.finish_measurements()
 
 
 def check_angles(quad):
@@ -44,6 +77,11 @@ def band(speed, c):
             for k, gain in ((.8, 0), (.97, 1), (1.03, 1), (1.2, 0))]
 
 
+def components(values):
+    return [[round(float(z.real), 6), round(float(z.imag), 6)]
+            for z in values]
+
+
 def stack(sites, direction):
     """Same probe, same alignment, XYZ channels in the same site order."""
     out = []
@@ -65,6 +103,17 @@ class Session:
         self.verified = set()
         self.candidate = None
         self.source = "quad-z-%s" % time.time_ns()
+
+    def check_training(self, rel):
+        # Diagnose bad captures before asking the operator to level again.
+        # Only fit() with an independent post-QGL measurement can produce
+        # a candidate for VERIFY.
+        for d, name in enumerate(("down", "up")):
+            try:
+                quad_fit.fit_candidate(stack(self.training.values(), d),
+                                       self.settings[1], rel)
+            except ValueError as e:
+                raise ValueError("%s training: %s" % (name, e)) from e
 
     def plan(self, action, point):
         if action == "TRAIN":
@@ -149,16 +198,14 @@ class Measurement(measure.Runner):
                                        chip, NAMES)
         self.speed, self.h, self.span = speed, h, span
         self._watch_mcu(chip)
-        m.fs = self._sample_rate(m)
-        if not m.measurable(h, speed):
-            raise ValueError("harmonic exceeds the accelerometer bandwidth")
         for s in quad.motors:
             vmin, vfull, fade, end, blend = s.speed_params()
             if (speed <= max(vmin, vfull, blend) or
                     (self.pc.fade_start is not None and end > fade
                      and speed > fade)):
                 raise ValueError("speed within configured fade or blend")
-        self.z = self.toolhead.get_position()[2]
+        position = self.toolhead.get_position()
+        self.point, self.z = position[:2], position[2]
 
     def stroke(self, quad, sgn, c):
         self.progress(NAMES[0], self.speed, sgn)
@@ -211,6 +258,19 @@ class Measurement(measure.Runner):
                 or not np.isfinite(values[self.h]).all()):
             raise ValueError("insufficient usable data")
         rms = float(np.linalg.norm(np.std(cap.xyz[idx], axis=0)))
+        # Separate reference tones are diagnostic only. Never rotate a
+        # measured response to match a baseline or a post-QGL prediction.
+        harmonics = [k for k in (2, 4, 8)
+                     if k != self.h and m.measurable(k, self.speed)]
+        tones = measure.harmonic_lockin(cap.xyz[idx], cap.theta[idx],
+                                        harmonics, self.speed / m.period)
+        tones[self.h] = values[self.h]
+        logging.info("quad_z stroke %s", json.dumps(dict(
+            xy=self.point, direction=sgn, speed=self.speed, h=self.h,
+            index=self.p_done, start=float(t[idx[0]]), end=float(t[idx[-1]]),
+            n=len(idx), offsets=offsets, c=components(c), rms=rms, noise=noise,
+            tones={k: components(v) for k, v in tones.items()}),
+            allow_nan=False, separators=(',', ':')))
         self.p_done += 1
         self.check_stop()
         return offsets, c, values[self.h], noise, rms
@@ -223,15 +283,28 @@ class Measurement(measure.Runner):
         pc.stop_request = False
         pc.calibrating = NAMES[0]
         try:
-            for trial in plan:
-                for i, n in enumerate(NAMES):
-                    pc.store.replace(n, {d: {self.h: band(self.speed, trial[d][i])}
-                                         for d in (0, 1)}, None)
-                quad.probing = True
-                for d in (1, 0):
-                    data[d].append(self.stroke(quad, 2*d-1, trial[d]))
-                check_angles(quad)
-                self.check_stop()
+            clock = SensorClock(self.motor.chip)
+            drops = self._drops(self.motor.chip)
+            with clock.running():
+                self.toolhead.dwell(CLOCK_WARMUP)
+                self.motor.fs = self._sample_rate(self.motor)
+                if not self.motor.measurable(self.h, self.speed):
+                    raise ValueError("sample rate too low for this harmonic")
+                for trial in plan:
+                    self.check_stop()
+                    clock.renew()
+                    for i, n in enumerate(NAMES):
+                        tables = {d: {self.h: band(self.speed, trial[d][i])}
+                                  for d in (0, 1)}
+                        pc.store.replace(n, tables, None)
+                    quad.probing = True
+                    for d in (1, 0):
+                        if self._drops(self.motor.chip) != drops:
+                            raise ValueError("accelerometer reconnected")
+                        data[d].append(self.stroke(quad, 2*d-1, trial[d]))
+                    check_angles(quad)
+                    self.check_stop()
+            self.check_stop()
         finally:
             quad.probing = False
             pc.calibrating = None
@@ -322,6 +395,9 @@ def run(pc, gcmd):
                         np.linalg.norm(new[2]), old[4], new[4]))
         session.record(action, point, data, quad.rel)
         quad.session = session
+        if action == "TRAIN" and len(session.training) >= 2:
+            session.check_training(quad.rel)
+            gcmd.respond_info("quad Z training passed, repeat QGL before CHECK")
         gcmd.respond_info("quad Z %s complete at %s" % (action, point))
     except (ValueError, np.linalg.LinAlgError) as e:
         raise gcmd.error("quad Z: %s" % e)

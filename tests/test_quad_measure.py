@@ -1,4 +1,5 @@
 """Sensor acquisition and cleanup, simulated gantry and ADXL345."""
+import json
 import os
 import sys
 import unittest
@@ -87,6 +88,65 @@ class Capture(unittest.TestCase):
                                       ([None, None, 10.], 20.)])
         for rows in data:
             self.assertAlmostEqual(abs(rows[0][2][0]), 100., delta=1.)
+
+    def track_clients(self):
+        state = NS(open=0, peak=0, starts=0)
+
+        def start():
+            if not state.open:
+                state.starts += 1
+            state.open += 1
+            state.peak = max(state.peak, state.open)
+            client = NS(closed=False, get_samples=self.samples)
+
+            def finish():
+                self.assertFalse(client.closed)
+                client.closed = True
+                state.open -= 1
+            client.finish_measurements = finish
+            return client
+
+        self.r.motor.chip.start_internal_client = start
+        return state
+
+    def test_one_clock_per_command_and_no_clients_between_commands(self):
+        state = self.track_clients()
+        with self.assertLogs(level="INFO") as log:
+            self.r.collect(self.quad, [(qm.ZERO, qm.ZERO)] * 3)
+        self.assertEqual((state.starts, state.peak, state.open), (1, 2, 0))
+        strokes = [json.loads(r.getMessage().split("stroke ")[1])
+                   for r in log.records if "quad_z stroke " in r.getMessage()]
+        self.assertEqual([s["direction"] for s in strokes], [1, -1] * 3)
+        self.assertEqual(set(strokes[0]["tones"]), {"2", "4", "8"})
+        self.collect()
+        self.assertEqual((state.starts, state.peak, state.open), (2, 2, 0))
+
+    def test_stop_during_warmup(self):
+        state = self.track_clients()
+        def stop(t):
+            if t == qm.CLOCK_WARMUP:
+                self.r.pc.stop_request = True
+        self.toolhead.dwell = stop
+        with self.assertRaisesRegex(ValueError, "stopped on request"):
+            self.collect()
+        self.assertEqual((self.moves, state.open), ([], 0))
+
+    def test_clock_released_after_read_error(self):
+        state = self.track_clients()
+        self.torn = True
+        with self.assertRaisesRegex(ValueError, "gap"):
+            self.collect()
+        self.assertEqual(state.open, 0)
+
+    def test_reconnect_between_strokes(self):
+        state = self.track_clients()
+        # Fail before the second motion, even though no single stroke
+        # straddled the connection change.
+        counts = iter([0, 0, 0, 0, 1])
+        self.r._drops = lambda chip: next(counts)
+        with self.assertRaisesRegex(ValueError, "reconnected"):
+            self.collect()
+        self.assertEqual((len(self.moves), state.open), (1, 0))
 
     def test_sensor_gap(self):
         self.torn = True

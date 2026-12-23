@@ -118,6 +118,21 @@ class QuadSession(unittest.TestCase):
             self.record("CHECK", B, START)
         self.assertIsNone(self.s.candidate)
 
+    def test_precheck_cannot_authorize_verification(self):
+        self.train()
+        self.s.check_training(REL)
+        self.assertIsNone(self.s.candidate)
+        with self.assertRaisesRegex(ValueError, "CHECK"):
+            self.s.plan("VERIFY", A)
+
+    def test_shifted_probe_rejected_before_qgl(self):
+        self.train()
+        self.s.training[A][1][1][2][:] *= cmath.exp(1j * .95)
+        with self.assertRaisesRegex(ValueError, "up training: inconsistent"):
+            self.s.check_training(REL)
+        self.assertIsNone(self.s.candidate)
+        self.assertFalse(self.s.checks)
+
     def test_inconsistent_sites(self):
         self.train()
         self.record("CHECK", A)

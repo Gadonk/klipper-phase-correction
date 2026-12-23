@@ -74,6 +74,22 @@ the first and last sample times. A short recording can therefore cause a
 travel error even if the commanded move completed. Check the actual Z
 position and the recording before repeating the measurement.
 
+Each measurement command starts a four-second warm-up with the motors
+stationary. Overlapping Klipper accelerometer clients keep one sensor
+clock across all strokes at that site. A rotating client holds at most
+one pair of strokes and releases the stream on exit, including a failed
+measurement. The experiment does not record during QGL. See Klipper's
+[ADXL345 client](https://github.com/Klipper3d/klipper/blob/f80637c298f8cfe7bf4c3fe57b5dbf7d40266e19/klippy/extras/adxl345.py)
+and [batch and clock handling](https://github.com/Klipper3d/klipper/blob/f80637c298f8cfe7bf4c3fe57b5dbf7d40266e19/klippy/extras/bulk_sensor.py).
+
+For diagnosis, each completed stroke writes a `quad_z stroke` JSON record
+to Klipper's log. Each tone contains three [real, imaginary] pairs in
+mm/s², measured against the leader's electrical angle. The log includes
+H2, H4 and H8 within bandwidth. They do not adjust the fitted harmonic.
+When comparing strokes, use the same site, direction and motor alignment.
+An angle measured against a descending motor phase changes sign relative
+to one measured against increasing time.
+
 1. `PHASE_CORRECTION_QUAD_Z ACTION=STATUS` reports state without moving.
 2. At each of at least two distinct XY positions, run
    `PHASE_CORRECTION_QUAD_Z ACTION=TRAIN SPEED=20 H=4 SPAN=16 ACCEL_CHIP=adxl345 CONFIRM=1`.
@@ -82,6 +98,10 @@ position and the recording before repeating the measurement.
    Defaults are shown. Use 5–40 mm/s within the configured Z limit and
    8–40 mm stroke, leaving at least 1 mm to the upper limit. Use a configured
    harmonic within the sensor bandwidth. Later calls inherit the settings.
+   Starting at the second site the command checks the training data in
+   both directions. Wait for the training pass message before QGL.
+   If a check fails, inspect the reported direction, motor and residual.
+   Use RESET for a new session. A training pass cannot authorize VERIFY.
 3. After another successful normal QGL, revisit each point and run
    `PHASE_CORRECTION_QUAD_Z ACTION=CHECK CONFIRM=1`. Each call makes **one
    uncorrected pair**. A measurable change in the relative phases is

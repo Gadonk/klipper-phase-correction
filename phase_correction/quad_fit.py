@@ -81,8 +81,11 @@ def _identify(runs, h, rel):
         cols.append((plus - minus) / (2 * p))
         mags.append(abs(p))
     A = np.column_stack(cols)
-    if any(_rms(z - z0 - A @ c) > SNR_PROBE * nz for _, c, z, _ in rows):
-        raise ValueError("inconsistent probes")
+    for _, c, z, _ in rows:
+        residual = _rms(z - z0 - A @ c)
+        if residual > SNR_PROBE * nz:
+            raise ValueError("inconsistent probes (motor %d, RMS %.2f > %.2f)"
+                             % (np.argmax(abs(c)), residual, SNR_PROBE * nz))
     x, _, rank, sv = np.linalg.lstsq(A, z0, rcond=None)
     if rank != 4 or sv[0] > COND_MAX * sv[-1]:
         raise ValueError("cannot separate all four Z motors")
@@ -103,7 +106,7 @@ def _identify(runs, h, rel):
 
 
 def fit_candidate(runs, h, rel):
-    """Simulation only. No check that the solution survives QGL."""
+    """Training diagnostic only. No check that the solution survives QGL."""
     return _identify(runs, h, np.asarray(rel))[0]
 
 
