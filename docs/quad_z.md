@@ -68,6 +68,12 @@ starts at the current position. It returns to the starting height after
 each complete pair. An interrupted measurement can leave the gantry up.
 Inspect it before resuming. Never force a single corner to a new phase.
 
+Each stroke includes a 250 ms pause at the end so Klipper can deliver
+the last accelerometer batch. The travel check compares step history at
+the first and last sample times. A short recording can therefore cause a
+travel error even if the commanded move completed. Check the actual Z
+position and the recording before repeating the measurement.
+
 1. `PHASE_CORRECTION_QUAD_Z ACTION=STATUS` reports state without moving.
 2. At each of at least two distinct XY positions, run
    `PHASE_CORRECTION_QUAD_Z ACTION=TRAIN SPEED=20 H=4 SPAN=16 ACCEL_CHIP=adxl345 CONFIRM=1`.

@@ -94,6 +94,25 @@ class Capture(unittest.TestCase):
             self.collect()
         self.assertEqual(len(self.moves), 1)
 
+    def test_batched_sensor_covers_end_of_stroke(self):
+        # Feed only batches delivered before the client closes. Motion
+        # ends at 0.9 s. The last 0.1 s batch can still be outstanding.
+        waits = []
+        self.toolhead.dwell = waits.append
+        def batched_samples():
+            end = .9 + waits[-1] - .1
+            return [row for row in self.samples() if row[0] < end]
+        self.r.motor.chip.start_internal_client().get_samples = batched_samples
+        self.collect()
+        self.assertEqual(len(self.moves), 2)
+
+    def test_incomplete_stroke_is_rejected(self):
+        client = self.r.motor.chip.start_internal_client()
+        client.get_samples = lambda: self.samples()[:2800]
+        with self.assertRaisesRegex(ValueError, "sampled Z travel.*16.00000"):
+            self.collect()
+        self.assertEqual(len(self.moves), 1)
+
     def test_bad_counter(self):
         self.lost = True
         with self.assertRaisesRegex(ValueError, "reference"):

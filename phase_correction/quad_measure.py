@@ -13,6 +13,10 @@ from . import groups, measure, quad_fit
 from .calibrate import PROBE_MAG
 from .quad_z import MODEL, NAMES
 
+# Klipper delivers ADXL345 data in 100 ms batches. The length check needs
+# samples at rest on both ends, including the final deceleration.
+CAPTURE_TAIL = .250
+
 ZERO = (0j,) * 4
 PROBES = [ZERO] + [tuple(sign * PROBE_MAG if j == i else 0j
                          for j in range(4))
@@ -170,7 +174,7 @@ class Measurement(measure.Runner):
             th.dwell(measure.SETTLE_PRE)
             target = self.z + (self.span if sgn > 0 else 0.)
             th.manual_move([None, None, target], self.speed)
-            th.dwell(measure.SETTLE_POST)
+            th.dwell(CAPTURE_TAIL)
         finally:
             client.finish_measurements()
         self.pc.idle()
@@ -193,9 +197,13 @@ class Measurement(measure.Runner):
                                   (pos-pos[0]) * st.stepper.get_step_dist())
         cap.xyz = samples[:, 1:]
         m.fs = cap.fs
-        if (not m.measurable(self.h, self.speed)
-                or abs(cap.pos[-1] * sgn - self.span) > 2 * st.stepper.get_step_dist()):
-            raise ValueError("wrong stroke length, direction or sample rate")
+        if not m.measurable(self.h, self.speed):
+            raise ValueError("sample rate %.1f Hz too low for H%d"
+                             % (cap.fs, self.h))
+        expected = sgn * self.span
+        if abs(cap.pos[-1] - expected) > 2 * st.stepper.get_step_dist():
+            raise ValueError("sampled Z travel %.5f mm, expected %.5f mm"
+                             % (cap.pos[-1], expected))
         values, noise, idx = self.lockin3(m, cap, self.speed, [self.h])
         if (len(idx) < 100 or not np.isfinite(noise) or noise <= 0.
                 or (cap.pos[idx[-1]] - cap.pos[idx[0]]) * sgn
